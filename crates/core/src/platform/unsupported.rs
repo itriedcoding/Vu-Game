@@ -101,6 +101,10 @@ pub fn active_power_plan_name() -> Option<String> {
     None
 }
 
+pub fn startup_commands() -> Vec<String> {
+    Vec::new()
+}
+
 pub fn system_info() -> SystemInfo {
     SystemInfo::default()
 }

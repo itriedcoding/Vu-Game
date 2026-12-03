@@ -12,6 +12,7 @@ use windows::core::{GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, LocalFree, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, FILETIME, HANDLE, HLOCAL,
 };
+use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -20,8 +21,9 @@ use windows::Win32::System::Power::{
 };
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Registry::{
-    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
-    REG_DWORD, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
+    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
@@ -263,6 +265,68 @@ pub fn delete_registry_value(path: &str, name: &str) -> Result<()> {
     }
 }
 
+const RUN_KEY_USER: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_KEY_MACHINE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+
+/// Command lines Windows starts at sign-in, from the per-user and machine Run
+/// keys. Read-only: Volt never writes these keys.
+pub fn startup_commands() -> Vec<String> {
+    let mut commands = run_key_commands(HKEY_CURRENT_USER, RUN_KEY_USER);
+    commands.extend(run_key_commands(HKEY_LOCAL_MACHINE, RUN_KEY_MACHINE));
+    commands
+}
+
+fn run_key_commands(root: HKEY, path: &str) -> Vec<String> {
+    let path_w = wide(path);
+    let mut key = HKEY::default();
+    let status =
+        unsafe { RegOpenKeyExW(root, PCWSTR(path_w.as_ptr()), Some(0), KEY_READ, &mut key) };
+    if status != ERROR_SUCCESS {
+        return Vec::new();
+    }
+
+    let mut commands = Vec::new();
+    let mut index = 0u32;
+    loop {
+        let mut name = vec![0u16; 512];
+        let mut name_len = name.len() as u32;
+        let mut data = vec![0u8; 8_192];
+        let mut data_len = data.len() as u32;
+        let mut kind: u32 = 0;
+        let status = unsafe {
+            RegEnumValueW(
+                key,
+                index,
+                Some(PWSTR(name.as_mut_ptr())),
+                &mut name_len,
+                None,
+                Some(&mut kind),
+                Some(data.as_mut_ptr()),
+                Some(&mut data_len),
+            )
+        };
+        if status != ERROR_SUCCESS {
+            break;
+        }
+        index += 1;
+
+        if kind != REG_SZ.0 && kind != REG_EXPAND_SZ.0 {
+            continue;
+        }
+        let units: Vec<u16> = data[..data_len as usize]
+            .chunks_exact(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        let command = string_from_wide(&units).trim().to_owned();
+        if !command.is_empty() {
+            commands.push(command);
+        }
+    }
+
+    let _ = unsafe { RegCloseKey(key) };
+    commands
+}
+
 pub fn active_power_scheme() -> Option<String> {
     active_power_guid().map(|scheme| guid_to_string(&scheme))
 }
@@ -310,12 +374,21 @@ pub fn system_info() -> SystemInfo {
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "Not reported".to_owned());
-    let (gpu, gpu_driver) = graphics_adapter();
+    let (gpu, gpu_driver, gpu_driver_date) = graphics_adapter();
+    let gpu_driver_age_days = crate::hardware::driver_age_days(&gpu_driver_date, crate::now_unix());
+    let (display, display_hz) = match display_mode() {
+        Some((width, height, hz)) => (crate::hardware::display_label(width, height, hz), hz),
+        None => ("Not reported".to_owned(), 0),
+    };
 
     SystemInfo {
         cpu,
         gpu,
         gpu_driver,
+        gpu_driver_date,
+        gpu_driver_age_days,
+        display,
+        display_hz,
         os: windows_label(),
         logical_cores: std::thread::available_parallelism()
             .map(|value| value.get() as u32)
@@ -392,8 +465,8 @@ fn active_power_guid() -> Option<GUID> {
 
 /// The display adapter Windows reports for this machine. Laptops often list the
 /// integrated GPU first, so any non-basic adapter is preferred over the fallback.
-fn graphics_adapter() -> (String, String) {
-    let mut basic: Option<(String, String)> = None;
+fn graphics_adapter() -> (String, String, String) {
+    let mut basic: Option<(String, String, String)> = None;
 
     for index in 0..4 {
         let path = format!("{GPU_CLASS_KEY}\\{index:04}");
@@ -408,7 +481,11 @@ fn graphics_adapter() -> (String, String) {
             .unwrap_or_default()
             .trim()
             .to_owned();
-        let candidate = (description, driver);
+        let date = machine_string(&path, "DriverDate")
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let candidate = (description, driver, date);
 
         if candidate.0.starts_with("Microsoft Basic") {
             basic.get_or_insert(candidate);
@@ -417,7 +494,20 @@ fn graphics_adapter() -> (String, String) {
         return candidate;
     }
 
-    basic.unwrap_or_else(|| ("Not reported".to_owned(), String::new()))
+    basic.unwrap_or_else(|| ("Not reported".to_owned(), String::new(), String::new()))
+}
+
+/// Current display mode: resolution and refresh rate, as Windows reports them.
+fn display_mode() -> Option<(u32, u32, u32)> {
+    let mut mode = DEVMODEW {
+        dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    let ok = unsafe { EnumDisplaySettingsW(PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut mode) };
+    if !ok.as_bool() || mode.dmPelsWidth == 0 || mode.dmPelsHeight == 0 {
+        return None;
+    }
+    Some((mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency))
 }
 
 /// Product name, release and build. Windows 11 still reports `Windows 10` as the

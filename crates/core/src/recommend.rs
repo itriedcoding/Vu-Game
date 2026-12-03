@@ -148,8 +148,10 @@ pub fn recommendations(apps: &[AppUsage]) -> Vec<Recommendation> {
                 cpu_percent: 0.0,
                 instances: 0,
                 pids: Vec::new(),
+                starts_with_windows: false,
             });
 
+        entry.starts_with_windows |= app.starts_with_windows;
         entry.memory = entry.memory.saturating_add(app.memory);
         entry.cpu_percent += app.cpu_percent;
         entry.instances += 1;
@@ -318,6 +320,7 @@ mod tests {
             name: name.to_owned(),
             memory,
             cpu_percent: cpu,
+            ..Default::default()
         }
     }
 
@@ -356,6 +359,20 @@ mod tests {
         assert!(items
             .iter()
             .all(|item| item.exe != "explorer.exe" && item.exe != "volt.exe"));
+    }
+
+    #[test]
+    fn marks_programs_that_start_with_windows() {
+        let mut first = app("discord.exe", 30, 300_000_000, 0.8);
+        first.starts_with_windows = true;
+
+        let items = recommendations(&[first, app("discord.exe", 31, 300_000_000, 0.8)]);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].starts_with_windows);
+        assert_eq!(items[0].instances, 2);
+
+        let items = recommendations(&[app("discord.exe", 32, 300_000_000, 0.8)]);
+        assert!(!items[0].starts_with_windows);
     }
 
     #[test]

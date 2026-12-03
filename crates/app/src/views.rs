@@ -923,7 +923,7 @@ impl VoltApp {
                 let confirming = current_confirm.as_deref() == Some(app.exe.as_str());
                 widgets::soft_card(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let width = (ui.available_width() - 300.0).max(150.0);
+                        let width = (ui.available_width() - 410.0).max(150.0);
                         ui.allocate_ui_with_layout(
                             vec2(width, 0.0),
                             Layout::top_down(Align::Min),
@@ -941,6 +941,9 @@ impl VoltApp {
                                             &format!("{} PROCESSES", app.instances),
                                             theme::DIM,
                                         );
+                                    }
+                                    if app.starts_with_windows {
+                                        widgets::pill(ui, "STARTS WITH WINDOWS", theme::WARN);
                                     }
                                 });
                                 ui.add_space(1.0);

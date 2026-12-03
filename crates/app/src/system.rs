@@ -10,8 +10,45 @@ use crate::theme;
 use crate::widgets;
 use eframe::egui::{self, vec2, Align, Color32, Layout, RichText, Ui};
 use volt_core::format;
+use volt_core::hardware;
 use volt_core::platform;
 use volt_core::report;
+
+fn driver_value(info: &platform::SystemInfo) -> String {
+    if info.gpu_driver.is_empty() {
+        return "Not reported".to_owned();
+    }
+    match info.gpu_driver_age_days {
+        Some(days) => format!(
+            "{} · released {}",
+            info.gpu_driver,
+            hardware::age_label(days)
+        ),
+        None => info.gpu_driver.clone(),
+    }
+}
+
+/// Notes that explain what the measured display mode and driver date mean.
+fn hardware_notes(info: &platform::SystemInfo) -> Vec<String> {
+    let mut notes = Vec::new();
+
+    if info.display_hz > 0 {
+        notes.push(format!(
+            "This display refreshes at {} Hz, so frames above that rate cannot be shown even when Roblox renders more.",
+            info.display_hz
+        ));
+    }
+    if let Some(days) = info.gpu_driver_age_days {
+        if days >= 365 {
+            notes.push(format!(
+                "This graphics driver was released {}. Newer drivers often carry fixes Roblox relies on — check your GPU vendor's download page.",
+                hardware::age_label(days)
+            ));
+        }
+    }
+
+    notes
+}
 
 impl VoltApp {
     pub(crate) fn system(&mut self, ui: &mut Ui) {
@@ -40,14 +77,8 @@ impl VoltApp {
             let rows = [
                 ("Processor", reported(&info.cpu)),
                 ("Graphics", reported(&info.gpu)),
-                (
-                    "Graphics driver",
-                    if info.gpu_driver.is_empty() {
-                        "Not reported".to_owned()
-                    } else {
-                        info.gpu_driver.clone()
-                    },
-                ),
+                ("Graphics driver", driver_value(info)),
+                ("Display", reported(&info.display)),
                 (
                     "Memory",
                     format!(
@@ -93,6 +124,27 @@ impl VoltApp {
                     }
                 });
                 ui.add_space(7.0);
+            }
+
+            let notes = hardware_notes(info);
+            if !notes.is_empty() {
+                ui.add_space(6.0);
+                widgets::soft_card(ui, |ui| {
+                    ui.label(
+                        RichText::new("WORTH KNOWING")
+                            .font(theme::medium(9.5))
+                            .color(theme::DIM),
+                    );
+                    ui.add_space(4.0);
+                    for note in &notes {
+                        ui.label(
+                            RichText::new(note)
+                                .font(theme::body(11.0))
+                                .color(theme::MUTED),
+                        );
+                        ui.add_space(4.0);
+                    }
+                });
             }
         });
     }

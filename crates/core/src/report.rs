@@ -5,6 +5,7 @@
 //! estimates a frame rate, and it is written locally — nothing is uploaded.
 
 use crate::format;
+use crate::hardware;
 use crate::model::{FpsStatus, Snapshot};
 use crate::optimize::ITEMS;
 use crate::state::SavedState;
@@ -77,6 +78,17 @@ pub fn build(snapshot: &Snapshot, state: &SavedState) -> String {
     if !info.gpu_driver.is_empty() {
         row(&mut out, "Graphics driver", &info.gpu_driver);
     }
+    if !info.gpu_driver_date.is_empty() {
+        row(
+            &mut out,
+            "Driver date",
+            &match info.gpu_driver_age_days {
+                Some(days) => format!("{} ({})", info.gpu_driver_date, hardware::age_label(days)),
+                None => info.gpu_driver_date.clone(),
+            },
+        );
+    }
+    row(&mut out, "Display", reported(&info.display));
     row(
         &mut out,
         "Memory",
@@ -150,6 +162,29 @@ pub fn build(snapshot: &Snapshot, state: &SavedState) -> String {
         row(&mut out, "Client build", &install.build);
     }
     row(&mut out, "Frame rate", &fps_line(snapshot));
+
+    section(&mut out, "BACKGROUND PROGRAMS");
+    if snapshot.apps.is_empty() {
+        row(
+            &mut out,
+            "Competing apps",
+            "None measured above the threshold",
+        );
+    } else {
+        for app in &snapshot.apps {
+            let mut value = format!(
+                "{} · CPU {} · {} process{}",
+                format::bytes(app.memory),
+                format::percent(app.cpu_percent),
+                app.instances,
+                if app.instances == 1 { "" } else { "es" }
+            );
+            if app.starts_with_windows {
+                value.push_str(" · starts with Windows");
+            }
+            row(&mut out, &app.title, &value);
+        }
+    }
 
     section(&mut out, "OPTIMIZATIONS");
     for item in ITEMS {
@@ -283,8 +318,33 @@ mod tests {
         assert!(report.contains("Volt "));
         assert!(report.contains("never estimates frame rate"));
         assert!(report.contains("- (Roblox is not running)"));
+        assert!(row_ends_with(&report, "Display", "Not reported"));
+        assert!(row_ends_with(
+            &report,
+            "Competing apps",
+            "None measured above the threshold"
+        ));
         assert!(row_ends_with(&report, "Recorded changes", "0"));
         assert!(report.contains("Generated locally by Volt"));
+    }
+
+    #[test]
+    fn lists_background_programs_with_their_startup_flag() {
+        let mut snapshot = Snapshot::default();
+        snapshot.apps.push(crate::model::Recommendation {
+            exe: "discord.exe".into(),
+            title: "Discord".into(),
+            note: String::new(),
+            memory: 300_000_000,
+            cpu_percent: 0.8,
+            instances: 1,
+            pids: vec![42],
+            starts_with_windows: true,
+        });
+
+        let report = build(&snapshot, &SavedState::default());
+        assert!(row_ends_with(&report, "Discord", "starts with Windows"));
+        assert!(report.contains("CPU 1%"));
     }
 
     #[test]

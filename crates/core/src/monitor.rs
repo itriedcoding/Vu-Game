@@ -107,6 +107,8 @@ struct Sampler {
     fps: crate::fps::LogProbe,
     installs: Vec<RobloxInstall>,
     installs_at: Option<Instant>,
+    /// Executable names Windows starts at sign-in, refreshed with the installs.
+    startup_tokens: Vec<String>,
     verify_at: Option<Instant>,
     info: Arc<platform::SystemInfo>,
     info_at: Option<Instant>,
@@ -134,6 +136,7 @@ impl Sampler {
             fps: crate::fps::LogProbe::default(),
             installs: Vec::new(),
             installs_at: None,
+            startup_tokens: Vec::new(),
             verify_at: None,
             info: Arc::new(platform::system_info()),
             info_at: None,
@@ -242,11 +245,16 @@ impl Sampler {
             next_cpu.insert(process.pid, process.cpu_time);
 
             if process.memory > 64_000_000 || percent > 0.5 {
+                let starts_with_windows = self
+                    .startup_tokens
+                    .iter()
+                    .any(|token| token.eq_ignore_ascii_case(&process.name));
                 usage.push(AppUsage {
                     pid: process.pid,
                     name: process.name.clone(),
                     memory: process.memory,
                     cpu_percent: percent,
+                    starts_with_windows,
                 });
             }
 
@@ -314,6 +322,7 @@ impl Sampler {
             Some(dir) => crate::roblox::installs(dir),
             None => Vec::new(),
         };
+        self.startup_tokens = crate::startup::exe_tokens(&platform::startup_commands());
     }
 
     fn refresh_items(&mut self, now: Instant, roblox_priority: Option<Priority>) {

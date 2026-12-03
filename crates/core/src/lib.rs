@@ -15,6 +15,7 @@
 pub mod cleanup;
 pub mod format;
 pub mod fps;
+pub mod hardware;
 pub mod model;
 pub mod monitor;
 pub mod optimize;
@@ -22,6 +23,7 @@ pub mod platform;
 pub mod recommend;
 pub mod report;
 pub mod roblox;
+pub mod startup;
 pub mod state;
 
 pub const APP_NAME: &str = "Volt";

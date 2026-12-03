@@ -33,9 +33,9 @@ service — closing the window stops everything.
   CPU and memory, and memory guidance built from the current measurements.
 * **Cleanup** — Roblox session logs, MicroProfiler captures, crash dumps and
   leftover Roblox temp files, with a measured "reclaimable now" figure.
-* **System** — CPU, GPU and driver version, Windows release and build, the active
-  power plan, elevation state, the full change ledger, and a diagnostics report you
-  can copy or save.
+* **System** — CPU, GPU, driver version and release date, your display resolution
+  and refresh rate, Windows release and build, the active power plan, elevation
+  state, the full change ledger, and a diagnostics report you can copy or save.
 
 ## Download
 
@@ -89,7 +89,9 @@ Settings values that merely describe a *limit* (`FramerateCap`,
 a configured cap can never be presented as a measurement.
 
 CPU, memory, per-process CPU share and Roblox memory are always measured directly
-from Windows, sampled once per second.
+from Windows, sampled once per second. The display mode on **System** is read from
+Windows too: frames above your panel's refresh rate cannot be shown even when Roblox
+renders more, which is why a 60 Hz display caps what you will see.
 
 ## Background programs and memory guidance
 
@@ -98,6 +100,11 @@ lists programs that are genuinely eating resources: known heavy consumers (brows
 launchers, overlays, sync clients and similar) above a small threshold, plus any
 unknown process using more than 1.5 GB of RAM or 8% of the CPU. Windows components
 and security software are never listed and can never be closed from Volt.
+
+Alternatively, a program that Windows also starts at sign-in is tagged **Starts with
+Windows**. Volt reads the per-user and machine `Run` keys for that tag (including the
+launcher command lines they store, such as `Update.exe --processStart Discord.exe`)
+and never writes them.
 
 Memory guidance is derived from the numbers on screen (for example "93% of your RAM
 is in use", "Roblox is using 3.8 GB") and suggests what usually helps. It does not

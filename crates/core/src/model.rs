@@ -64,6 +64,8 @@ pub struct AppUsage {
     pub name: String,
     pub memory: u64,
     pub cpu_percent: f32,
+    /// True when Windows also starts this program at sign-in.
+    pub starts_with_windows: bool,
 }
 
 /// A background program Volt ranks because it competes with Roblox.
@@ -77,6 +79,8 @@ pub struct Recommendation {
     /// How many processes share this executable.
     pub instances: u32,
     pub pids: Vec<u32>,
+    /// True when Windows also starts this program at sign-in.
+    pub starts_with_windows: bool,
 }
 
 /// State of the frame-rate probe.

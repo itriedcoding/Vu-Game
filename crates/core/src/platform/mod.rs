@@ -66,6 +66,14 @@ pub struct SystemInfo {
     pub cpu: String,
     pub gpu: String,
     pub gpu_driver: String,
+    /// Release date of the graphics driver as Windows stores it.
+    pub gpu_driver_date: String,
+    /// Age of that release date in days, when it is a real past date.
+    pub gpu_driver_age_days: Option<u64>,
+    /// Current display mode, e.g. `1920 × 1080 at 144 Hz`.
+    pub display: String,
+    /// Refresh rate of that mode in Hz, or 0 when Windows does not report it.
+    pub display_hz: u32,
     /// Product name, release and build, e.g. `Windows 11 Pro · 24H2 · build 26100.2314`.
     pub os: String,
     pub logical_cores: u32,
@@ -110,7 +118,7 @@ pub use imp::{
     active_power_plan_name, active_power_scheme, app_data, cpu_times, delete_registry_value,
     is_elevated, is_supported, list_processes, local_app_data, memory, open_folder, priority,
     process_path, registry_dword, relaunch_elevated, reveal_path, set_active_power_scheme,
-    set_priority, set_registry_dword, system_info, temp_dir, terminate,
+    set_priority, set_registry_dword, startup_commands, system_info, temp_dir, terminate,
 };
 
 #[cfg(test)]
